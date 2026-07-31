@@ -127,7 +127,7 @@ receipt = {
 | **`uams.cli` 4 個 dev/SRE 入口** | uams-inspect / uams-doctor / uams-migrate / uams-bench | 各司其職,只讀或顯式資料遷移 |
 | **`UAMSConfig.from_env_with_local_auto_detect()`** | 自動探測 ollama / LM Studio / vLLM | local-first 部署開箱即用 |
 | **`UAMSConfig.tenant_max_*_caps`** | 租戶級軟 cap,預設 None 不限 | 防止 SaaS 多租戶單租戶撐爆後端 |
-| 513 → 553 測試 | +40 新測試 | 無回歸;2 個 pre-existing failure 仍在 |
+| 513 → 569 測試 | +56 新測試(v0.6.0 → v0.7.0) | 無回歸;2 個 pre-existing failure 仍在 |
 
 ## 🆕 7-17 新增（v0.6.0 — 稽核 pass 收尾）
 
@@ -547,7 +547,7 @@ python tests/test_system.py
 | **6 後端真實驗證(CI 9/9 green)** | **PG / ChromaDB / Redis / Neo4j / SQLite / InMemory 全部以真實 service container 跑通** |
 | **級聯刪除** | **三策略 + visit-set + 最大深度上限 + 跨層隔離 + 最佳努力刪除 + JSONL 稽核** |
 
-**測試規模**:513 個測試(本地 32 skip:無 PG/Redis/Neo4j service 時跳過真實後端;CI 全跑通)。
+**測試規模**:569 個測試(本地 32 skip:無 PG/Redis/Neo4j service 時跳過真實後端;CI 全跑通)。
 
 ---
 

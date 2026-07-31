@@ -2,7 +2,7 @@
   <img src="https://img.shields.io/badge/version-0.7.0-blue.svg" alt="Version 0.7.0">
   <img src="https://img.shields.io/badge/python-3.9%2B-blue.svg" alt="Python 3.9+">
   <img src="https://img.shields.io/badge/license-MIT-green.svg" alt="License: MIT">
-  <img src="https://img.shields.io/badge/tests-553%20passing-brightgreen.svg" alt="553 Tests Passing">
+  <img src="https://img.shields.io/badge/tests-569%20passing-brightgreen.svg" alt="569 Tests Passing">
   <img src="https://img.shields.io/badge/py.typed-yes-blueviolet.svg" alt="py.typed (PEP 561)">
   <img src="https://img.shields.io/badge/type%20hints-PEP%20585%20%2B%20604-orange.svg" alt="PEP 585 + PEP 604">
   <img src="https://img.shields.io/badge/backends-6%20storage%20engines-blueviolet.svg" alt="6 Storage Backends">

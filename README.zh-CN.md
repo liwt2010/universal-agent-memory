@@ -129,7 +129,7 @@ receipt = {
 | **`uams.llm.client._detect_local_provider(base_url)`** | 根据 base_url 推断 ollama / lm_studio / vllm / openai / openai_compatible | 操作员一眼看出 client 走哪个 LLM transport |
 | **`OpenAICompatibleClient` 接受空 `api_key`** | 空 key 变 `'ollama'` placeholder,v0.6.0 raise ValueError 阻塞 auto-detect 路径 | local-LLM path 又少一个坑 |
 | **`UAMSConfig.tenant_max_memory_count` / `tenant_max_storage_bytes` / `hard_enforce_tenant_caps`** | 租户级软 cap,默认 `None` 不限;`observe()` 入口检测,超过时 warn-only(或 hard 模式直接 drop) | 防止 SaaS 多租户部署中一个租户撑爆后端 |
-| 513 → 553 测试 | +40 新测试:ollama 自动探测(11) / 租户 cap(10) / auto_extract(12) / CLI 工具(10) | 无回归;2 个 pre-existing failure 仍在(`test_large_chinese_text` perf / `test_shutdown_persists_working` test-logic) |
+| 513 → 569 测试 | +56 新测试(v0.6.0 → v0.7.0):ollama 自动探测(11) / 租户 cap(10) / auto_extract(12) / CLI 工具(10) | 无回归;2 个 pre-existing failure 仍在(`test_large_chinese_text` perf / `test_shutdown_persists_working` test-logic) |
 
 ## 🆕 7-17 新增（v0.6.0 — 审计 pass 收尾）
 
