@@ -47,6 +47,21 @@ production changes behavior.
 | `llm_temperature` | Same as above (default 0.0) | (wired v0.5.2) |
 | `max_agent_id_length` | Truncate `AgentContext.agent_id` to this length at `observe()` entry; warn rather than raise | `system.py:observe` (wired v0.5.2) |
 | `max_user_id_length` | Same as above for `AgentContext.user_id` | `system.py:observe` (wired v0.5.2) |
+| `tenant_max_memory_count` | Soft cap on per-tenant memory count. `None` (default) = no cap. When set, `observe()` with a matching `tenant_id` logs a WARNING the first time the cap is exceeded per process lifetime (throttled). | `system.py:_check_tenant_cap` (wired v0.7.0) |
+| `tenant_max_storage_bytes` | Soft cap on per-tenant storage (approximated via `len(raw) + len(json.dumps(structured))`). Same warn-only semantics as `tenant_max_memory_count`. | `system.py:_check_tenant_cap` (wired v0.7.0) |
+| `hard_enforce_tenant_caps` | When `True`, `observe()` drops events that exceed the cap (logged). Default `False` (warn-only). | `system.py:observe` (wired v0.7.0) |
+
+### v0.7.0 — Local LLM auto-detect
+
+```python
+cfg = UAMSConfig.from_env_with_local_auto_detect()
+```
+
+`UAMSConfig` gains a new classmethod alongside `from_env`:
+
+| Method | Purpose | Notes |
+|---|---|---|
+| `from_env_with_local_auto_detect()` | Same as `from_env()`, but probes well-known local LLM endpoints (ollama :11434, LM Studio :1234, vLLM :8000) and switches `llm_base_url` + `llm_provider` to whichever responds first. | Set `UAMS_LLM_LOCAL_AUTODETECT=false` to disable. `UAMS_LLM_BASE_URL` override wins (no probe if already set). `UAMS_LLM_ENABLED` must be `true` for the probe to run. |
 
 ## Tier 2 — Wired but with a caveat
 

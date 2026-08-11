@@ -15,17 +15,54 @@
 
 ## Quick Start
 
+> **v0.7.0 note**: this release adds new public capabilities without
+> any breaking change versus v0.6.0. Notable additions:
+>
+> - **`UAMSError` exception family** (`uams.errors`): `UAMSError` +
+>   `ConfigError` / `StorageError` / `CascadeError` / `LLMError`. Re-exported
+>   from `uams.*`. Callers can now `except UAMSError` to bucket
+>   failures by category. The facade raises these subclasses only
+>   for unrecoverable failures; transient errors still log-and-fallback
+>   as before.
+> - **`uams.extract.auto_extract()`**: a single-call API that takes a
+>   conversation and returns the episodic + semantic-fact memories
+>   that the LLM extracted. See `RELEASE_NOTES_v0.7.0.md` for the
+>   migration recipe.
+> - **4 dev / SRE CLI entry points** (`uams-inspect` / `uams-doctor` /
+>   `uams-migrate` / `uams-bench`). Installed automatically by
+>   `pip install universal-agent-memory`. Not a unified `uams`
+>   command — Vault owns the user-facing Typer CLI.
+> - **Tenant-level resource caps** (`tenant_max_memory_count` /
+>   `tenant_max_storage_bytes` / `hard_enforce_tenant_caps`). See
+>   `docs/CONFIG_REFERENCE.md` for the field-level reference.
+> - **`OpenAICompatibleClient` accepts empty `api_key`** (was a
+>   `ValueError` in v0.5.x). Empty key becomes the `'ollama'`
+>   placeholder convention so local LLM servers without auth work
+>   out-of-the-box.
+> - **Local LLM auto-detect**: `UAMSConfig.from_env_with_local_auto_detect()`
+>   probes ollama / LM Studio / vLLM on startup and switches the
+>   client to whichever responds first.
+>
+> **v0.7.0 is non-breaking** for `from_env()` callers. No migration
+> steps are needed; any deployment scripts that pinned
+> `universal-agent-memory>=0.6,<0.7` continue to work. If you were
+> on v0.5.x, see `RELEASE_NOTES_v0.6.0.md` for the breaking change
+> in `MemoryStore._reverse_index` (now a public API) and the
+> `Memory.retrieval_score` type change (`float | None`).
+>
+> **v0.6.0 note**: SQLiteStore schema migrated from v1 to v2
+> (added `tenant_id TEXT` column + `idx_<tier>_tenant` index). The
+> upgrade is automatic on first open of a pre-v0.6.0 DB via
+> `ALTER TABLE ADD COLUMN tenant_id` (idempotent — catches
+> "duplicate column"). Old rows have `tenant_id=NULL`; back-compat
+> is preserved (NULL is treated as "no tenant" and matches the
+> default `delete_by_project_id(project_id)` path).
+>
 > **v0.5.2 note**: this release ships `py.typed` (PEP 561), so any
 > downstream project that runs `mypy` or `pyright` on its code that
 > imports from `uams.*` will type-check against the real `uams`
 > type signatures. No `py.typed` setup is needed on the consumer
 > side — the marker travels with the wheel.
->
-> **v0.5.2 has zero runtime change** versus v0.5.1. No migration
-> steps are needed; any deployment scripts that pinned
-> `universal-agent-memory>=0.5,<0.6` continue to work. If you were
-> on v0.5.0, see `RELEASE_NOTES_v0.5.1.md` for the async-forget
-> return-type change.
 
 ### 1. In-Memory Mode (Development / Testing)
 

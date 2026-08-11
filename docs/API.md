@@ -20,8 +20,12 @@
 - [AgentEvent](#agentevent)
 - [Memory](#memory)
 - [Storage Backends](#storage-backends)
+- [MemoryStore base additions (v0.6.0 / v0.7.0)](#memorystore-base-additions-v060--v070)
 - [Configuration](#configuration)
 - [Privacy & Security](#privacy--security)
+- [Error Hierarchy (v0.6.0)](#error-hierarchy-v060)
+- [Auto-Extract (v0.7.0)](#auto-extract-v070)
+- [CLI Tools (v0.7.0)](#cli-tools-v070)
 - [Benchmarks](#benchmarks)
 - [Backup & Migration](#backup--migration)
 - [Multi-Agent Coordination](#multi-agent-coordination)
@@ -400,6 +404,116 @@ Features: Dense vector search, metadata filtering, automatic persistence.
 
 ---
 
+## MemoryStore base additions (v0.6.0 / v0.7.0)
+
+The `MemoryStore` abstract base gained five new methods and one
+class attribute over v0.6.0 / v0.7.0. Concrete stores override only
+when they have a native implementation; the base default is a safe
+in-process fallback.
+
+### `vector_search_capable: bool` (v0.6.0)
+
+```python
+class MemoryStore(ABC):
+    vector_search_capable: bool = False  # default
+```
+
+Set to `True` in stores that implement real cosine similarity
+in `search_vector()`. `InMemoryStore` and `ChromaDBStore` set
+this to `True`. The other 4 backends leave it `False` and
+log an INFO message on every `search_vector` call so operators
+see the recency fallback in production logs.
+
+### `truncate() -> int` (v0.6.0)
+
+```python
+def truncate(self) -> int:
+    """Delete every memory in this tier. Returns count deleted."""
+```
+
+v0.5.x's `clear()` walked `list_all(999999) + per-row delete`
+and silently dropped everything past row 999 on SQLite. SQLite
+overrides `truncate()` with a single `DELETE FROM <table>` so
+the operation is a single round-trip and never hits the 999-row
+cap.
+
+### `list_all_paginated(limit, offset) -> list[Memory]` (v0.6.0)
+
+```python
+def list_all_paginated(self, limit: int = 1000, offset: int = 0) -> list[Memory]:
+    """OFFSET-based pagination. Returns at most `limit` rows from `offset`."""
+```
+
+SQLite uses raw `LIMIT ? OFFSET ?` here, bypassing the
+`_SQLITE_MAX_VARIABLE_NUMBER` clamp on `list_all()`. The v0.5.x
+`MigrationTool.migrate()` was changed to call this for the same
+reason.
+
+### `delete_by_filters(filters) -> int` (v0.6.0)
+
+```python
+def delete_by_filters(
+    self, filters: tuple[tuple[str, Any], ...]
+) -> int:
+    """Delete every memory whose context.<field> matches ALL
+    (field, value) pairs in `filters`. Returns count deleted (0 if no
+    matches).
+    """
+```
+
+Multi-predicate delete in a single query. SQLite overrides with
+composite `WHERE col1 = ? AND col2 = ?`. Replaces the v0.5.x
+in-memory filter loop in `delete_by_project_id(project_id,
+tenant_id=...)`.
+
+### `find_tier(memory_id) -> bool` (v0.7.0)
+
+```python
+def find_tier(self, memory_id: str) -> bool:
+    """Return True if this store contains `memory_id`."""
+```
+
+Default implementation is a single `retrieve()` call. SQLite and
+InMemory get O(1) on the primary-key index. `CascadeForgetter
+._locate_tier()` delegates to this in v0.7.0+, replacing the
+per-tier `retrieve()` sweep.
+
+### `in_edges(target_id) -> list[str]` (v0.7.0)
+
+```python
+def in_edges(self, target_id: str) -> list[str]:
+    """Return the list of memory_ids that reference `target_id`."""
+```
+
+Default `: list[str]` returns `[]` (strict-by-default — stores
+without a maintained reverse index yield no in-edges in `'index'`
+mode). InMemoryStore and SQLiteStore override with O(1) /
+O(log N) lookups against a maintained reverse index.
+
+### `in_edges_scan(target_id) -> list[str]` (v0.7.0)
+
+```python
+def in_edges_scan(self, target_id: str) -> list[str]:
+    """O(N) fallback: list_all + filter on relations."""
+```
+
+O(N) walk. Used by cascade's `'scan'` and `'auto'` modes as the
+fallback when `in_edges()` returns `[]` and the store has no
+reverse index.
+
+### `has_reverse_index: bool` (v0.7.0)
+
+```python
+class MemoryStore(ABC):
+    has_reverse_index: bool = False  # default
+```
+
+Set to `True` in `InMemoryStore` and `SQLiteStore`. Other stores
+leave it `False`; cascade's `'auto'` mode falls back to
+`in_edges_scan()` for them.
+
+---
+
 ## Configuration
 
 ### UAMSConfig
@@ -442,6 +556,139 @@ ums = UniversalMemorySystem(config=config)
 For the complete field list and constraints, read `src/uams/config.py`
 directly — it is the source of truth, and `inspect.signature(
 UAMSConfig)` returns the full field list at runtime.
+
+---
+
+## Error Hierarchy (v0.6.0)
+
+```python
+from uams import (
+    UAMSError,        # root
+    ConfigError,      # bad UAMSConfig.validate() failure
+    StorageError,     # facade-level backend refuses
+    CascadeError,    # CascadeForgetter unrecoverable
+    LLMError,         # LLMCompressionEngine unrecoverable
+)
+```
+
+```python
+from uams.errors import UAMSError, StorageError, CascadeError
+
+try:
+    ums.forget(...)
+except CascadeError as e:
+    # bad config — fix and restart
+    ...
+except StorageError as e:
+    # backend refused — alert, fall back, or retry
+    ...
+except UAMSError as e:
+    # any other UAMS-raised error
+    ...
+```
+
+All 5 classes inherit from `Exception`. Pre-existing code that
+catches `Exception` is unaffected. The facade raises these
+subclasses only for unrecoverable failures; transient errors
+still log-and-fallback as before (preserving the v0.5.x
+graceful-degradation contract for `RedisStore._disabled` and
+friends).
+
+---
+
+## Auto-Extract (v0.7.0)
+
+```python
+from uams.extract import auto_extract, AutoExtractResult
+
+result = auto_extract(
+    ums,
+    "I prefer boutique hotels and Mediterranean food",
+    agent_id="alice",
+    agent_type="personal_assistant",
+    session_id="sess-1",
+    user_id="alice",
+    project_id="vault",
+    tenant_id="acme",
+    privacy=PrivacyLevel.PRIVATE,  # default
+)
+# result.episodic: episodic memory for the conversation
+# result.semantic_facts: list of atomic-fact memories
+# result.skipped: list of (index, reason) tuples for any
+#                  conversation messages that were not ingested
+# result.raw_event_count: how many AgentEvents were observed
+# result.raw_consolidate_result: the underlying ConsolidateResult
+```
+
+The `conversation` may be a plain string (treated as a single
+user message) or a list of `{role, content}` dicts (OpenAI /
+chat-style format). All other arguments are optional and
+default to `None`; the privacy level defaults to `PRIVATE`
+because most LLM-extracted memories are PII-sensitive.
+
+`AutoExtractResult` is a frozen dataclass. The fields are
+typed; you can render the result directly to a JSON API
+response without poking private state.
+
+EventType mapping (v0.7.0):
+- `user` → `USER_INPUT`
+- `assistant` → `AGENT_OUTPUT`
+- `system` → `SESSION_START`
+
+---
+
+## CLI Tools (v0.7.0)
+
+Four developer / SRE entry points. NOT a unified `uams` command
+with subcommands — Vault owns the user-facing Typer CLI. These
+are 4 separate `console_scripts` registered in `pyproject.toml`
+under `[project.scripts]`.
+
+```bash
+uams-inspect <memory_id>     # print a memory's state across all tiers
+uams-doctor                  # config-drift scanner
+uams-migrate --source X --target Y
+uams-bench --backend sqlite --ops 10000
+```
+
+### `uams-inspect`
+
+```bash
+uams-inspect <memory_id> [--json] [--storage-backend X] [--db-path Y]
+```
+
+Prints which tier holds the memory, the relations, last
+access count, and any audit context. `--json` emits machine-
+readable output. Returns exit code 1 if the memory is not
+found in any tier.
+
+### `uams-doctor`
+
+```bash
+uams-doctor [--storage-backend X] [--json]
+```
+
+Scans a `UAMSConfig` for drift. Detects:
+- `DEAD_AUDIT_LOG` — `enable_audit_log=True` but no audit writer
+- `TENANT_CAPS_NOT_SET` — `UAMS_TENANT_ID` set without caps
+- `VECTOR_FALLBACK` — non-vector backend with recency-only
+  `search_vector`
+- `CASCADE_DEPTH_HIGH` — `cascade_max_depth > 6`
+
+Returns exit code 1 on CRITICAL findings.
+
+### `uams-migrate`
+
+Wrapper around `utils.backup.MigrationTool`. v0.7.0 returns
+exit 2 with a pointer to the Python API (cross-backend CLI is
+the v0.6.x follow-up).
+
+### `uams-bench`
+
+Wrapper around `benchmarks.stress_test` with a preflight check
+that verifies the chosen backend's optional deps are importable.
+Reports a clear error message if the matching `pip install`
+extra is missing.
 
 ---
 
